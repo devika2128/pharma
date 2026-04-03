@@ -13,7 +13,8 @@ const navItems = [
   { name: 'Suppliers', href: '/suppliers', icon: Truck, roles: ['Admin'] },
   { name: 'Purchases', href: '/purchases', icon: Truck, roles: ['Admin'] },
   { name: 'Customers', href: '/customers', icon: Users, roles: ['Admin', 'Pharmacist', 'Staff'] },
-  { name: 'Employees', href: '/employees', icon: Activity, roles: ['Admin'] }
+  { name: 'Employees', href: '/employees', icon: Activity, roles: ['Admin'] },
+  { name: 'Reports', href: '/reports', icon: Activity, roles: ['Admin', 'Pharmacist'] }
 ];
 
 export default function Sidebar() {

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, Mail, ChevronRight } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/utils/supabase';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -11,7 +12,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { login } = useAuth();
 
-  const handleLogin = (e) => {
+  const handleLogin = async (e) => {
     e.preventDefault();
     if (email && password) {
       if (typeof window !== 'undefined') {
@@ -21,11 +22,35 @@ export default function LoginPage() {
           return;
         }
 
+        // Try authenticating against Supabase database
+        try {
+          const { data, error } = await supabase
+            .from('employee')
+            .select('*')
+            .eq('email', email)
+            .eq('password_hash', password);
+            
+          if (data && data.length > 0) {
+            const emp = data[0];
+            // Admin role can be inferred or default to Pharmacist/Staff based on salary or supervisor logic
+            let role = 'Staff';
+            if (emp.salary && emp.salary >= 60000) role = 'Pharmacist';
+            if (emp.employee_id === 1 || email.includes('admin')) role = 'Admin';
+            
+            login(role, email);
+            router.push('/');
+            return;
+          }
+        } catch (err) {
+          console.error("DB Login error:", err);
+        }
+
         const storedEmployees = JSON.parse(localStorage.getItem('pharmacare_employees') || '[]');
         
         const defaultEmployees = [
           { email: 'pharmacist@pharmacare.com', password: 'password123', role: 'Pharmacist', status: 'Active' },
-          { email: 'staff@pharmacare.com', password: 'password123', role: 'Staff', status: 'Active' }
+          { email: 'staff@pharmacare.com', password: 'password123', role: 'Staff', status: 'Active' },
+          { email: 'alice.staff@pharmacare.com', password: 'password123', role: 'Staff', status: 'Active' }
         ];
 
         const allEmployees = storedEmployees.length > 0 ? storedEmployees : defaultEmployees;
@@ -33,7 +58,7 @@ export default function LoginPage() {
         const match = allEmployees.find(emp => emp.email === email && emp.password === password);
 
         if (match) {
-          if (match.status !== 'Active') {
+          if (match.status && match.status !== 'Active') {
              alert("This account is currently inactive. Contact Admin.");
              return;
           }
@@ -105,12 +130,13 @@ export default function LoginPage() {
         
         <div style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '13px', color: '#888' }}>
           Authorized personnel only. Contact IT for access.
-          <div style={{ marginTop: '1rem', background: 'rgba(0,0,0,0.05)', padding: '0.5rem', borderRadius: '4px', textAlign: 'left' }}>
+             <div style={{ marginTop: '1rem', background: 'rgba(0,0,0,0.05)', padding: '0.5rem', borderRadius: '4px', textAlign: 'left' }}>
              <strong>Test Accounts:</strong><br/>
              admin@pharmacare.com (pw: admin)<br/>
              pharmacist@pharmacare.com (pw: password123)<br/>
              staff@pharmacare.com (pw: password123)<br/>
-             <em>(Or use credentials defined in Employee Management)</em>
+             alice.staff@pharmacare.com (pw: password123)<br/>
+             <em>(Or use any credentials defined in Employee DB Table)</em>
           </div>
         </div>
       </div>

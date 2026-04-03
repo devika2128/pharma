@@ -70,17 +70,14 @@ export default function PurchasesPage() {
          return;
       }
       
-      // Update medicine inventory stock explicitly
+      // We intentionally do not do an await supabase.from('medicine').update() here!
+      // A PostgreSQL Database Trigger (after_purchase_insert) is now responsible for handling the master inventory natively.
+      
       const targetMed = medicines.find(m => m.medicine_id === purchaseData.medicine_id);
       if (targetMed) {
         const newQty = (targetMed.available_quantity || 0) + purchaseData.quantity;
-        const { error: medError } = await supabase.from('medicine')
-           .update({ available_quantity: newQty })
-           .eq('medicine_id', purchaseData.medicine_id);
-           
-        if (!medError) {
-           setMedicines(medicines.map(m => m.medicine_id === purchaseData.medicine_id ? { ...m, available_quantity: newQty } : m));
-        }
+        // Still update local state for fast UI refresh
+        setMedicines(medicines.map(m => m.medicine_id === purchaseData.medicine_id ? { ...m, available_quantity: newQty } : m));
       }
 
       setPurchases([data[0], ...purchases]);

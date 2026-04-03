@@ -21,6 +21,13 @@ export default function SalesPage() {
   const [customerAddress, setCustomerAddress] = useState('');
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   
+  const [prescriptionDetails, setPrescriptionDetails] = useState({
+     doctor_name: '',
+     place: '',
+     prescription_number: '',
+     prescription_date: new Date().toISOString().split('T')[0]
+  });
+  
   const [transactionId, setTransactionId] = useState('');
   const [completedCustomerId, setCompletedCustomerId] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -121,13 +128,21 @@ export default function SalesPage() {
       
       if (incErr) throw incErr;
 
-      // 4. Update MEDICINE inventory
+      // 4. Update MEDICINE inventory (Local UI only)
+      // We intentionally skip supabase.from('medicine').update() because the Postgres Database Trigger (after_sale_insert) controls it autonomously!
       const newQty = selectedMed.available_quantity - saleQty;
-      const { error: medErr } = await supabase.from('medicine')
-         .update({ available_quantity: newQty })
-         .eq('medicine_id', selectedMed.medicine_id);
-         
-      if (medErr) throw medErr;
+
+      // 5. Store Prescription Details if it requires Rx
+      if (selectedMed.requires_prescription) {
+         const { error: rxErr } = await supabase.from('prescription').insert([{
+            doctor_name: prescriptionDetails.doctor_name,
+            place: prescriptionDetails.place,
+            prescription_number: prescriptionDetails.prescription_number,
+            prescription_date: prescriptionDetails.prescription_date,
+            sale_id: newSaleId
+         }]);
+         if (rxErr) throw rxErr;
+      }
 
       // Update local state
       setMedicines(medicines.map(m => m.medicine_id === selectedMed.medicine_id ? { ...m, available_quantity: newQty } : m));
@@ -188,6 +203,7 @@ export default function SalesPage() {
                 setIsDone(false); setStep(1); setSelectedMed(null); setSaleQty(1); 
                 setCustomerName(''); setCustomerPhone(''); setCustomerAddress(''); 
                 setSelectedCustomer(null); setSearchQuery(''); 
+                setPrescriptionDetails({ doctor_name:'', place:'', prescription_number:'', prescription_date: new Date().toISOString().split('T')[0] });
              }}>
                 Start Next Sale
              </button>
@@ -333,8 +349,9 @@ export default function SalesPage() {
                        💊
                     </div>
                     <div>
-                      <div style={{ fontWeight: 'bold', fontSize: '16px', color: med.available_quantity === 0 ? '#888' : 'inherit' }}>
+                      <div style={{ fontWeight: 'bold', fontSize: '16px', color: med.available_quantity === 0 ? '#888' : 'inherit', display: 'flex', alignItems: 'center' }}>
                          {med.name}
+                         {med.requires_prescription && <span className="pill" style={{ background: '#ffcccb', color: '#cc0000', marginLeft: '8px', fontSize: '10px', padding: '2px 6px' }}>Rx Required</span>}
                          {med.available_quantity <= 0 && <span className="pill pill-danger" style={{ marginLeft: '8px' }}>Out of Stock</span>}
                       </div>
                       <div style={{ fontSize: '13px', color: '#666', marginTop: '4px' }}>
@@ -438,6 +455,33 @@ export default function SalesPage() {
                    </div>
                 )}
               </div>
+
+              {selectedMed.requires_prescription && (
+                 <div style={{ marginTop: '1.5rem', borderTop: '1px solid #ddd', paddingTop: '1.5rem' }}>
+                    <h3 style={{ color: '#c53030', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                       <span className="pill" style={{ background: '#ffcccb', color: '#cc0000', padding: '2px 6px', fontSize: '11px' }}>Rx Required</span>
+                       Attach Prescription Details
+                    </h3>
+                    <div className="grid grid-cols-2 gap-4" style={{ background: '#fff5f5', padding: '1.5rem', borderRadius: '8px', border: '1px solid #fed7d7' }}>
+                       <div className="form-group">
+                          <label style={{ color: '#742a2a' }}>Doctor Name *</label>
+                          <input type="text" placeholder="Dr. John Doe" value={prescriptionDetails.doctor_name} onChange={e => setPrescriptionDetails({...prescriptionDetails, doctor_name: e.target.value})} style={{ borderColor: '#fc8181' }} />
+                       </div>
+                       <div className="form-group">
+                          <label style={{ color: '#742a2a' }}>Prescription Date *</label>
+                          <input type="date" value={prescriptionDetails.prescription_date} onChange={e => setPrescriptionDetails({...prescriptionDetails, prescription_date: e.target.value})} style={{ borderColor: '#fc8181' }} />
+                       </div>
+                       <div className="form-group">
+                          <label style={{ color: '#742a2a' }}>Place (Optional)</label>
+                          <input type="text" placeholder="Clinic or Hospital Location" value={prescriptionDetails.place} onChange={e => setPrescriptionDetails({...prescriptionDetails, place: e.target.value})} />
+                       </div>
+                       <div className="form-group">
+                          <label style={{ color: '#742a2a' }}>Rx Number (Optional)</label>
+                          <input type="text" placeholder="Registration/Rx ID" value={prescriptionDetails.prescription_number} onChange={e => setPrescriptionDetails({...prescriptionDetails, prescription_number: e.target.value})} />
+                       </div>
+                    </div>
+                 </div>
+              )}
             </div>
             
             <div className="flex justify-between mt-8 pt-4" style={{ borderTop: '1px solid #ddd' }}>
@@ -446,6 +490,14 @@ export default function SalesPage() {
                 if (!saleQty || saleQty <= 0) { toast.error("Invalid Quantity!"); return; }
                 if (saleQty > selectedMed.available_quantity) { toast.error("Insufficient Stock!"); return; }
                 if (!selectedEmployeeId) { toast.error("Select an Employee!"); return; }
+                
+                if (selectedMed.requires_prescription) {
+                  if (!prescriptionDetails.doctor_name || !prescriptionDetails.prescription_date) {
+                    toast.error("Doctor Name and Date are required for Prescription Medicines!");
+                    return;
+                  }
+                }
+                
                 setStep(3);
               }}>Proceed to Summary <ChevronRight size={16} /></button>
             </div>
@@ -476,6 +528,18 @@ export default function SalesPage() {
                  <span>Net Payable Amount</span>
                  <span style={{ color: 'var(--color-success)' }}>₹{(selectedMed.price * saleQty).toFixed(2)}</span>
                </div>
+
+               {selectedMed.requires_prescription && (
+                  <div style={{ marginTop: '1.5rem', background: '#fff5f5', border: '1px solid #fed7d7', padding: '1rem', borderRadius: '8px' }}>
+                     <strong style={{ color: '#c53030', display: 'block', marginBottom: '8px' }}>Rx Prescription Attached</strong>
+                     <div style={{ fontSize: '13px', color: '#742a2a', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        <div><strong>Doctor:</strong> {prescriptionDetails.doctor_name}</div>
+                        <div><strong>Date:</strong> {prescriptionDetails.prescription_date}</div>
+                        {prescriptionDetails.place && <div><strong>Place:</strong> {prescriptionDetails.place}</div>}
+                        {prescriptionDetails.prescription_number && <div><strong>Rx No:</strong> {prescriptionDetails.prescription_number}</div>}
+                     </div>
+                  </div>
+               )}
             </div>
             
             <div className="flex justify-between mt-8 pt-4" style={{ borderTop: '1px solid #ddd' }}>

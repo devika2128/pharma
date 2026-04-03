@@ -43,14 +43,16 @@ export default function MedicinesPage() {
 
   const handleSave = async () => {
     setIsSubmitting(true);
+
     const { data, error } = await supabase.from('medicine')
       .update({
         name: editForm.name,
-        category: editForm.category,
+        category: editForm.category || null,
         batch_number: editForm.batch_number,
         expiry_date: editForm.expiry_date,
         price: parseFloat(editForm.price),
-        available_quantity: parseInt(editForm.available_quantity)
+        available_quantity: parseInt(editForm.available_quantity),
+        requires_prescription: !!editForm.requires_prescription
       })
       .eq('medicine_id', editingId)
       .select();
@@ -67,19 +69,21 @@ export default function MedicinesPage() {
   const handleAddNew = async () => {
     if (newMed.name && newMed.price && newMed.available_quantity) {
        setIsSubmitting(true);
+
        const { data, error } = await supabase.from('medicine').insert([{
          name: newMed.name,
          category: newMed.category || null,
          batch_number: newMed.batch_number || null,
          expiry_date: newMed.expiry_date,
          price: parseFloat(newMed.price),
-         available_quantity: parseInt(newMed.available_quantity) || 0
+         available_quantity: parseInt(newMed.available_quantity) || 0,
+         requires_prescription: !!newMed.requires_prescription
        }]).select();
 
        if (!error && data) {
          setMedicines([data[0], ...medicines]);
          setShowAdd(false);
-         setNewMed({ name: '', category: '', batch_number: '', expiry_date: '', price: '', available_quantity: '' });
+         setNewMed({ name: '', category: '', batch_number: '', expiry_date: '', price: '', available_quantity: '', requires_prescription: false });
        } else {
          alert("Error adding medication: " + error?.message);
        }
@@ -110,8 +114,10 @@ export default function MedicinesPage() {
   };
 
   const filteredMedicines = medicines.filter(med => {
-    const matchesSearch = med.name?.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                          med.batch_number?.toLowerCase().includes(searchQuery.toLowerCase());
+    const searchLower = searchQuery.toLowerCase();
+    const nameMatches = med.name ? med.name.toLowerCase().includes(searchLower) : false;
+    const batchMatches = med.batch_number ? med.batch_number.toLowerCase().includes(searchLower) : false;
+    const matchesSearch = nameMatches || batchMatches;
     if (!matchesSearch) return false;
 
     const status = getStatus(med).label;
@@ -201,7 +207,12 @@ export default function MedicinesPage() {
                 <td><input type="date" value={newMed.expiry_date} onChange={e => setNewMed({...newMed, expiry_date: e.target.value})} /></td>
                 <td><input type="number" step="0.01" placeholder="Price" value={newMed.price} onChange={e => setNewMed({...newMed, price: e.target.value})} style={{ width: '80px' }}/></td>
                 <td><input type="number" placeholder="Qty" value={newMed.available_quantity} onChange={e => setNewMed({...newMed, available_quantity: e.target.value})} style={{ width: '60px' }}/></td>
-                <td>-</td>
+                <td>
+                   <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                     <input type="checkbox" checked={newMed.requires_prescription || false} onChange={e => setNewMed({...newMed, requires_prescription: e.target.checked})} />
+                     Req Rx
+                   </label>
+                </td>
                 <td>
                    <button className="btn btn-success" onClick={handleAddNew} disabled={isSubmitting} style={{ padding: '6px 12px', fontSize: '12px' }}>{isSubmitting ? 'Saving...' : 'Save Data'}</button>
                 </td>
@@ -228,7 +239,12 @@ export default function MedicinesPage() {
                     <td><input type="date" value={editForm.expiry_date} onChange={e => setEditForm({...editForm, expiry_date: e.target.value})} /></td>
                     <td><input type="number" step="0.01" value={editForm.price} onChange={e => setEditForm({...editForm, price: e.target.value})} style={{ width: '80px' }}/></td>
                     <td><input type="number" value={editForm.available_quantity} onChange={e => setEditForm({...editForm, available_quantity: e.target.value})} style={{ width: '60px' }}/></td>
-                    <td><span className={`pill ${status.class}`}>{status.label}</span></td>
+                    <td>
+                       <label style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '11px' }}>
+                         <input type="checkbox" checked={editForm.requires_prescription || false} onChange={e => setEditForm({...editForm, requires_prescription: e.target.checked})} />
+                         Req Rx
+                       </label>
+                    </td>
                     {role !== 'Staff' && (
                       <td>
                         <div className="flex gap-2">
@@ -244,7 +260,12 @@ export default function MedicinesPage() {
               return (
                 <tr key={med.medicine_id}>
                   <td style={{ fontWeight: 600, color: 'var(--color-primary)' }}>MED-{med.medicine_id}</td>
-                  <td><div style={{ fontWeight: 600 }}>{med.name}</div></td>
+                  <td>
+                     <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center' }}>
+                         {med.name}
+                         {med.requires_prescription && <span className="pill" style={{ background: '#ffcccb', color: '#cc0000', marginLeft: '6px', fontSize: '9px', padding: '2px 4px' }}>Rx</span>}
+                     </div>
+                  </td>
                   <td>{med.category || '-'}</td>
                   <td>{med.batch_number || '-'}</td>
                   <td>{med.expiry_date}</td>

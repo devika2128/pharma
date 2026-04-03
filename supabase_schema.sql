@@ -8,7 +8,8 @@ CREATE TABLE MEDICINE (
   batch_number       VARCHAR(50),
   expiry_date        DATE NOT NULL,
   price              DECIMAL(10, 2) NOT NULL,
-  available_quantity INT DEFAULT 0
+  available_quantity INT DEFAULT 0,
+  requires_prescription BOOLEAN DEFAULT FALSE
 );
 
 -- M to N recursive relationship IS_SUBSTITUTE for MEDICINE
@@ -91,3 +92,48 @@ CREATE TABLE PURCHASE (
   FOREIGN KEY (medicine_id) REFERENCES MEDICINE(medicine_id)
 );
 
+CREATE TABLE PRESCRIPTION (
+  prescription_id SERIAL PRIMARY KEY,
+  doctor_name VARCHAR(100) NOT NULL,
+  place VARCHAR(100),
+  prescription_number VARCHAR(50),
+  prescription_date DATE NOT NULL,
+  sale_id INT NOT NULL,
+  FOREIGN KEY (sale_id) REFERENCES SALES(sale_id) ON DELETE CASCADE
+);
+
+-- ==============================================================================
+-- DATABASE TRIGGERS (AUTOMATED INVENTORY MANAGEMENT)
+-- ==============================================================================
+
+-- 1. Trigger to deduct stock automatically when a sale (INCLUDES) occurs
+CREATE OR REPLACE FUNCTION deduct_stock_on_sale() 
+RETURNS TRIGGER AS $$
+BEGIN
+   UPDATE medicine
+   SET available_quantity = available_quantity - NEW.quantity
+   WHERE medicine_id = NEW.medicine_id;
+   RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER after_sale_insert
+AFTER INSERT ON includes
+FOR EACH ROW
+EXECUTE FUNCTION deduct_stock_on_sale();
+
+-- 2. Trigger to add stock automatically when a purchase (restock) occurs
+CREATE OR REPLACE FUNCTION add_stock_on_purchase() 
+RETURNS TRIGGER AS $$
+BEGIN
+   UPDATE medicine
+   SET available_quantity = available_quantity + NEW.quantity
+   WHERE medicine_id = NEW.medicine_id;
+   RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER after_purchase_insert
+AFTER INSERT ON purchase
+FOR EACH ROW
+EXECUTE FUNCTION add_stock_on_purchase();
